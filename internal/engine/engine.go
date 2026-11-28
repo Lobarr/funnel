@@ -241,6 +241,10 @@ func (e *Engine) MapReduce(ctx context.Context, items []shard.Item, opts Options
 // Map applies opts.MapPrompt across items concurrently and returns ordered results.
 func (e *Engine) Map(ctx context.Context, items []shard.Item, opts Options) (MapResult, error) {
 	start := time.Now()
+	ctx, span := otel.Tracer("funnel").Start(ctx, "funnel.map")
+	defer span.End()
+	span.SetAttributes(attribute.Int("funnel.items.total", len(items)))
+
 	opts = opts.withDefaults()
 	if len(items) == 0 {
 		return MapResult{}, errors.New("no items to map")
@@ -351,6 +355,10 @@ func (e *Engine) Map(ctx context.Context, items []shard.Item, opts Options) (Map
 
 // Filter evaluates opts.PredicatePrompt across items in parallel and returns matches.
 func (e *Engine) Filter(ctx context.Context, items []shard.Item, opts Options) (FilterResult, error) {
+	ctx, span := otel.Tracer("funnel").Start(ctx, "funnel.filter")
+	defer span.End()
+	span.SetAttributes(attribute.Int("funnel.items.total", len(items)))
+
 	if opts.PredicatePrompt == "" {
 		return FilterResult{}, errors.New("predicate_prompt is required")
 	}
@@ -404,6 +412,10 @@ func (e *Engine) Filter(ctx context.Context, items []shard.Item, opts Options) (
 // automatically if inputs exceed opts.MaxReduceTokens.
 func (e *Engine) Reduce(ctx context.Context, inputs []string, opts Options) (MapReduceResult, error) {
 	start := time.Now()
+	ctx, span := otel.Tracer("funnel").Start(ctx, "funnel.reduce")
+	defer span.End()
+	span.SetAttributes(attribute.Int("funnel.items.total", len(inputs)))
+
 	opts = opts.withDefaults()
 	if len(inputs) == 0 {
 		return MapReduceResult{}, errors.New("no inputs to reduce")
