@@ -75,7 +75,13 @@ func NewClient(baseURL, apiKey string, httpClient *http.Client) *Client {
 	}
 	baseURL = strings.TrimRight(baseURL, "/")
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: DefaultTimeout}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.MaxIdleConns = 128
+		tr.MaxIdleConnsPerHost = 64
+		httpClient = &http.Client{
+			Timeout:   DefaultTimeout,
+			Transport: tr,
+		}
 	}
 	return &Client{
 		baseURL:    baseURL,

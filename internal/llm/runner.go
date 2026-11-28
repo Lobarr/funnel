@@ -20,7 +20,7 @@ type Runner struct {
 func NewAgentRunner(agentOrCmd string) (*Runner, error) {
 	switch strings.ToLower(strings.TrimSpace(agentOrCmd)) {
 	case "pi":
-		return &Runner{args: []string{"pi", "-p", "--no-session", "--no-tools", "--model", "{{model}}"}}, nil
+		return &Runner{args: []string{"pi", "-p", "--no-session", "--no-tools", "-ne", "-ns", "-np", "--no-themes", "-nc", "--model", "{{model}}"}}, nil
 	case "claude":
 		return &Runner{args: []string{"claude", "-p", "--model", "{{model}}"}}, nil
 	case "codex":

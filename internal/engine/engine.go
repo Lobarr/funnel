@@ -305,9 +305,10 @@ func (e *Engine) Map(ctx context.Context, items []shard.Item, opts Options) (Map
 				attribute.String("funnel.shard.label", it.Label),
 			)
 
-			prompt := renderTemplate(opts.MapPrompt, it)
+			system, prompt := buildShardMessages(opts.MapPrompt, it)
 			resp, err := e.completeWithRetry(shardCtx, llm.Request{
 				Model:    opts.MapModel,
+				System:   system,
 				Prompt:   prompt,
 				JSONMode: opts.JSONMode,
 			}, opts.Retries, opts.ShardTimeout)
@@ -550,6 +551,13 @@ func (e *Engine) completeWithRetry(ctx context.Context, req llm.Request, retries
 		}
 	}
 	return llm.Response{}, lastErr
+}
+
+func buildShardMessages(tmpl string, it shard.Item) (system, prompt string) {
+	if strings.Contains(tmpl, "{{item}}") || strings.Contains(tmpl, "{{label}}") || strings.Contains(tmpl, "{{index}}") {
+		return "", renderTemplate(tmpl, it)
+	}
+	return strings.TrimSpace(tmpl), fmt.Sprintf("Item (%s):\n%s", it.Label, it.Content)
 }
 
 func renderTemplate(tmpl string, it shard.Item) string {

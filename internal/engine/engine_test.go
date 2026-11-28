@@ -154,3 +154,14 @@ func TestOptionsCaps(t *testing.T) {
 		t.Fatalf("ShardTimeout = %v, want %v", got.ShardTimeout, MaxShardTimeout)
 	}
 }
+
+func TestBuildShardMessagesPromptCaching(t *testing.T) {
+	sys, usr := buildShardMessages("Audit for bugs.", shard.Item{Index: 0, Label: "a.go", Content: "pkg"})
+	if sys != "Audit for bugs." || !strings.Contains(usr, "a.go") {
+		t.Fatalf("got sys=%q usr=%q", sys, usr)
+	}
+	sys2, usr2 := buildShardMessages("Check {{label}}: {{item}}", shard.Item{Index: 0, Label: "a.go", Content: "pkg"})
+	if sys2 != "" || usr2 != "Check a.go: pkg" {
+		t.Fatalf("got sys2=%q usr2=%q", sys2, usr2)
+	}
+}
