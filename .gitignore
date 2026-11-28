@@ -1,0 +1,7 @@
+# Binaries
+/funnel
+*.exe
+*.out
+dist/
+coverage.txt
+.env
