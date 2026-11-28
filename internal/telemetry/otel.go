@@ -19,7 +19,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // Init initializes global OTel MeterProvider (Prometheus OOTB, plus OTLP/HTTP
@@ -93,16 +92,4 @@ func InitLogger(defaultLevel slog.Level) {
 	}
 	h := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})
 	slog.SetDefault(slog.New(h))
-}
-
-// LogFromContext returns slog.Default() enriched with trace_id and span_id when active.
-func LogFromContext(ctx context.Context) *slog.Logger {
-	sc := trace.SpanContextFromContext(ctx)
-	if !sc.IsValid() {
-		return slog.Default()
-	}
-	return slog.Default().With(
-		slog.String("trace_id", sc.TraceID().String()),
-		slog.String("span_id", sc.SpanID().String()),
-	)
 }
