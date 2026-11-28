@@ -5,8 +5,10 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel"
@@ -17,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.37.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Init initializes global OTel MeterProvider (Prometheus OOTB, plus OTLP/HTTP
@@ -73,4 +76,33 @@ func Init(ctx context.Context, serviceName, version string) (func(context.Contex
 // MetricsHandler returns the Prometheus /metrics HTTP handler.
 func MetricsHandler() http.Handler {
 	return promhttp.Handler()
+}
+
+// InitLogger configures the default slog JSON logger on stderr (safe for stdio MCP).
+func InitLogger(defaultLevel slog.Level) {
+	level := defaultLevel
+	switch strings.ToLower(os.Getenv("FUNNEL_LOG_LEVEL")) {
+	case "debug":
+		level = slog.LevelDebug
+	case "info":
+		level = slog.LevelInfo
+	case "warn", "warning":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	}
+	h := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})
+	slog.SetDefault(slog.New(h))
+}
+
+// LogFromContext returns slog.Default() enriched with trace_id and span_id when active.
+func LogFromContext(ctx context.Context) *slog.Logger {
+	sc := trace.SpanContextFromContext(ctx)
+	if !sc.IsValid() {
+		return slog.Default()
+	}
+	return slog.Default().With(
+		slog.String("trace_id", sc.TraceID().String()),
+		slog.String("span_id", sc.SpanID().String()),
+	)
 }

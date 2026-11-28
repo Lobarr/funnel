@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/pprof"
 	"os"
@@ -32,9 +33,10 @@ func main() {
 		os.Exit(2)
 	}
 
+	telemetry.InitLogger(slog.LevelWarn)
 	shutOTel, err := telemetry.Init(context.Background(), "funnel", version)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "funnel: telemetry init: %v\n", err)
+		slog.Warn("telemetry init failed", "error", err)
 	} else {
 		defer func() {
 			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -152,6 +154,7 @@ func runMCP(args []string) error {
 	if *httpAddr == "" {
 		return srv.Run(ctx, &mcp.StdioTransport{})
 	}
+	telemetry.InitLogger(slog.LevelInfo)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return srv
@@ -181,7 +184,7 @@ func runMCP(args []string) error {
 		_ = httpSrv.Shutdown(shutCtx)
 	}()
 
-	fmt.Fprintf(os.Stderr, "funnel MCP listening on %s (Streamable HTTP)\n", *httpAddr)
+	slog.Info("funnel MCP listening", "addr", *httpAddr, "transport", "streamable_http")
 	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Lobarr/funnel/internal/llm"
 	"github.com/Lobarr/funnel/internal/shard"
+	"github.com/Lobarr/funnel/internal/telemetry"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -229,6 +230,14 @@ func (e *Engine) MapReduce(ctx context.Context, items []shard.Item, opts Options
 	if e.runDurationMS != nil {
 		e.runDurationMS.Record(ctx, stats.DurationMS, metric.WithAttributes(attribute.String("op", "map_reduce")))
 	}
+	telemetry.LogFromContext(ctx).Info("map_reduce completed",
+		"total", stats.TotalItems,
+		"succeeded", stats.Succeeded,
+		"failed", stats.Failed,
+		"tree_reduce_levels", stats.TreeReduceLevels,
+		"kept_out_of_context_tokens", stats.KeptOutOfContextTokens,
+		"duration_ms", stats.DurationMS,
+	)
 
 	return MapReduceResult{
 		Result: reduced.Result,
