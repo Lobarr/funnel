@@ -13,17 +13,29 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Config provides server-wide defaults for MCP tool invocations.
+// Config provides server-wide defaults and ceilings for MCP tool invocations.
 type Config struct {
 	Version            string
 	DefaultMapModel    string
 	DefaultReduceModel string
+	MaxItems           int
+	MaxTotalBytes      int
+	MaxConcurrency     int
 	RootDir            string
 }
 
 func (c Config) withDefaults() Config {
 	if c.Version == "" {
 		c.Version = "v0.1.0"
+	}
+	if c.MaxItems <= 0 {
+		c.MaxItems = shard.DefaultMaxItems
+	}
+	if c.MaxTotalBytes <= 0 {
+		c.MaxTotalBytes = shard.DefaultMaxTotalBytes
+	}
+	if c.MaxConcurrency <= 0 {
+		c.MaxConcurrency = engine.MaxConcurrency
 	}
 	if c.RootDir == "" {
 		c.RootDir = "."
@@ -136,8 +148,8 @@ func loadItems(cfg Config, in InputArgs) ([]shard.Item, error) {
 		Glob:          in.Glob,
 		ChunksFrom:    in.ChunksFrom,
 		ChunkLines:    in.ChunkLines,
-		MaxItems:      in.MaxItems,
-		MaxTotalBytes: in.MaxTotalBytes,
+		MaxItems:      clampCeiling(in.MaxItems, cfg.MaxItems),
+		MaxTotalBytes: clampCeiling(in.MaxTotalBytes, cfg.MaxTotalBytes),
 		RootDir:       cfg.RootDir,
 	})
 }
@@ -152,7 +164,7 @@ func handleMapReduce(ctx context.Context, eng *engine.Engine, cfg Config, args M
 		ReducePrompt:    args.ReducePrompt,
 		MapModel:        firstNonEmpty(args.MapModel, cfg.DefaultMapModel),
 		ReduceModel:     firstNonEmpty(args.ReduceModel, cfg.DefaultReduceModel, args.MapModel, cfg.DefaultMapModel),
-		Concurrency:     args.Concurrency,
+		Concurrency:     clampCeiling(args.Concurrency, cfg.MaxConcurrency),
 		Retries:         args.Retries,
 		ShardTimeout:    time.Duration(args.TimeoutSeconds) * time.Second,
 		MaxReduceTokens: args.MaxReduceTokens,
@@ -175,7 +187,7 @@ func handleMap(ctx context.Context, eng *engine.Engine, cfg Config, args MapArgs
 	res, err := eng.Map(ctx, items, engine.Options{
 		MapPrompt:    args.MapPrompt,
 		MapModel:     firstNonEmpty(args.MapModel, cfg.DefaultMapModel),
-		Concurrency:  args.Concurrency,
+		Concurrency:  clampCeiling(args.Concurrency, cfg.MaxConcurrency),
 		Retries:      args.Retries,
 		ShardTimeout: time.Duration(args.TimeoutSeconds) * time.Second,
 		JSONMode:     args.JSONMode,
@@ -195,7 +207,7 @@ func handleFilter(ctx context.Context, eng *engine.Engine, cfg Config, args Filt
 	res, err := eng.Filter(ctx, items, engine.Options{
 		PredicatePrompt: args.PredicatePrompt,
 		MapModel:        firstNonEmpty(args.Model, cfg.DefaultMapModel),
-		Concurrency:     args.Concurrency,
+		Concurrency:     clampCeiling(args.Concurrency, cfg.MaxConcurrency),
 		Retries:         args.Retries,
 		ShardTimeout:    time.Duration(args.TimeoutSeconds) * time.Second,
 	})
@@ -206,20 +218,20 @@ func handleFilter(ctx context.Context, eng *engine.Engine, cfg Config, args Filt
 }
 
 func handleReduce(ctx context.Context, eng *engine.Engine, cfg Config, args ReduceArgs) (*mcp.CallToolResult, any, error) {
-	if len(args.Inputs) > shard.DefaultMaxItems {
-		return nil, nil, fmt.Errorf("%w: max_items=%d reached", shard.ErrLimitExceeded, shard.DefaultMaxItems)
+	if len(args.Inputs) > cfg.MaxItems {
+		return nil, nil, fmt.Errorf("%w: max_items=%d reached", shard.ErrLimitExceeded, cfg.MaxItems)
 	}
 	totalBytes := 0
 	for _, in := range args.Inputs {
 		totalBytes += len(in)
-		if totalBytes > shard.DefaultMaxTotalBytes {
-			return nil, nil, fmt.Errorf("%w: max_total_bytes=%d exceeded", shard.ErrLimitExceeded, shard.DefaultMaxTotalBytes)
+		if totalBytes > cfg.MaxTotalBytes {
+			return nil, nil, fmt.Errorf("%w: max_total_bytes=%d exceeded", shard.ErrLimitExceeded, cfg.MaxTotalBytes)
 		}
 	}
 	res, err := eng.Reduce(ctx, args.Inputs, engine.Options{
 		ReducePrompt:    args.ReducePrompt,
 		ReduceModel:     firstNonEmpty(args.Model, cfg.DefaultReduceModel, cfg.DefaultMapModel),
-		Concurrency:     args.Concurrency,
+		Concurrency:     clampCeiling(args.Concurrency, cfg.MaxConcurrency),
 		Retries:         args.Retries,
 		ShardTimeout:    time.Duration(args.TimeoutSeconds) * time.Second,
 		MaxReduceTokens: args.MaxReduceTokens,
@@ -249,4 +261,11 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func clampCeiling(val, ceiling int) int {
+	if ceiling > 0 && (val <= 0 || val > ceiling) {
+		return ceiling
+	}
+	return val
 }

@@ -25,10 +25,16 @@ import (
 const (
 	// DefaultConcurrency is the default number of parallel shard workers.
 	DefaultConcurrency = 8
+	// MaxConcurrency is the upper ceiling on parallel shard workers.
+	MaxConcurrency = 32
 	// DefaultRetries is the default retry count for transient shard errors.
 	DefaultRetries = 2
+	// MaxRetries is the upper ceiling on per-shard retries.
+	MaxRetries = 5
 	// DefaultShardTimeout is the default per-shard timeout.
 	DefaultShardTimeout = 60 * time.Second
+	// MaxShardTimeout is the upper ceiling on per-shard timeout.
+	MaxShardTimeout = 10 * time.Minute
 	// DefaultMaxReduceTokens triggers tree-reduction when map outputs exceed it.
 	DefaultMaxReduceTokens = 48000
 )
@@ -66,12 +72,18 @@ type Options struct {
 func (o Options) withDefaults() Options {
 	if o.Concurrency <= 0 {
 		o.Concurrency = DefaultConcurrency
+	} else if o.Concurrency > MaxConcurrency {
+		o.Concurrency = MaxConcurrency
 	}
 	if o.Retries < 0 {
 		o.Retries = 0
+	} else if o.Retries > MaxRetries {
+		o.Retries = MaxRetries
 	}
 	if o.ShardTimeout <= 0 {
 		o.ShardTimeout = DefaultShardTimeout
+	} else if o.ShardTimeout > MaxShardTimeout {
+		o.ShardTimeout = MaxShardTimeout
 	}
 	if o.MaxReduceTokens <= 0 {
 		o.MaxReduceTokens = DefaultMaxReduceTokens

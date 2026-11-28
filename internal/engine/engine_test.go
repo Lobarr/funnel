@@ -137,3 +137,20 @@ func TestEngineFilter(t *testing.T) {
 		t.Fatalf("Matches = %+v, want [auth.go]", res.Matches)
 	}
 }
+
+func TestOptionsCaps(t *testing.T) {
+	got := (Options{
+		Concurrency:  999,
+		Retries:      99,
+		ShardTimeout: time.Hour,
+	}).withDefaults()
+	if got.Concurrency != MaxConcurrency {
+		t.Fatalf("Concurrency = %d, want %d", got.Concurrency, MaxConcurrency)
+	}
+	if got.Retries != MaxRetries {
+		t.Fatalf("Retries = %d, want %d", got.Retries, MaxRetries)
+	}
+	if got.ShardTimeout != MaxShardTimeout {
+		t.Fatalf("ShardTimeout = %v, want %v", got.ShardTimeout, MaxShardTimeout)
+	}
+}

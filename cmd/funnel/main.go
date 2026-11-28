@@ -192,17 +192,21 @@ func runMCP(args []string) error {
 }
 
 type commonFlags struct {
-	glob        string
-	paths       string
-	chunksFrom  string
-	chunkLines  int
-	runner      string
-	model       string
-	reduceModel string
-	concurrency int
-	retries     int
-	timeoutSec  int
-	jsonOut     bool
+	glob            string
+	paths           string
+	chunksFrom      string
+	chunkLines      int
+	runner          string
+	model           string
+	reduceModel     string
+	concurrency     int
+	retries         int
+	timeoutSec      int
+	maxReduceTokens int
+	maxItems        int
+	maxTotalBytes   int
+	onError         string
+	jsonOut         bool
 }
 
 func addCommonFlags(fs *flag.FlagSet, c *commonFlags) {
@@ -213,9 +217,13 @@ func addCommonFlags(fs *flag.FlagSet, c *commonFlags) {
 	fs.StringVar(&c.runner, "agent", "", "Agent preset (pi, claude, codex, opencode) or custom CLI command")
 	fs.StringVar(&c.model, "model", os.Getenv("FUNNEL_MAP_MODEL"), "Model ID for map/filter shards")
 	fs.StringVar(&c.reduceModel, "reduce-model", os.Getenv("FUNNEL_REDUCE_MODEL"), "Model ID for reduce step")
-	fs.IntVar(&c.concurrency, "concurrency", engine.DefaultConcurrency, "Max parallel workers")
-	fs.IntVar(&c.retries, "retries", engine.DefaultRetries, "Retries per shard")
-	fs.IntVar(&c.timeoutSec, "timeout", 60, "Per-shard timeout in seconds")
+	fs.IntVar(&c.concurrency, "concurrency", engine.DefaultConcurrency, "Max parallel workers (capped at 32)")
+	fs.IntVar(&c.retries, "retries", engine.DefaultRetries, "Retries per shard (capped at 5)")
+	fs.IntVar(&c.timeoutSec, "timeout", 60, "Per-shard timeout in seconds (capped at 600)")
+	fs.IntVar(&c.maxReduceTokens, "max-reduce-tokens", engine.DefaultMaxReduceTokens, "Token budget before automatic tree-reduction")
+	fs.IntVar(&c.maxItems, "max-items", shard.DefaultMaxItems, "Max items/files allowed")
+	fs.IntVar(&c.maxTotalBytes, "max-total-bytes", shard.DefaultMaxTotalBytes, "Max total input bytes allowed")
+	fs.StringVar(&c.onError, "on-error", string(engine.BestEffort), "Failure policy: best_effort or fail_fast")
 	fs.BoolVar(&c.jsonOut, "json", false, "Emit full JSON output with stats")
 }
 
@@ -244,11 +252,13 @@ func loadCLIItems(c commonFlags, positional []string) ([]shard.Item, error) {
 		}
 	}
 	return shard.Load(shard.Spec{
-		Items:      items,
-		Paths:      paths,
-		Glob:       c.glob,
-		ChunksFrom: c.chunksFrom,
-		ChunkLines: c.chunkLines,
+		Items:         items,
+		Paths:         paths,
+		Glob:          c.glob,
+		ChunksFrom:    c.chunksFrom,
+		ChunkLines:    c.chunkLines,
+		MaxItems:      c.maxItems,
+		MaxTotalBytes: c.maxTotalBytes,
 	})
 }
 
@@ -274,13 +284,15 @@ func runMapReduce(args []string) error {
 		mapModel = cfg.DefaultMapModel
 	}
 	res, err := eng.MapReduce(context.Background(), items, engine.Options{
-		MapPrompt:    *mapPrompt,
-		ReducePrompt: *reducePrompt,
-		MapModel:     mapModel,
-		ReduceModel:  c.reduceModel,
-		Concurrency:  c.concurrency,
-		Retries:      c.retries,
-		ShardTimeout: time.Duration(c.timeoutSec) * time.Second,
+		MapPrompt:       *mapPrompt,
+		ReducePrompt:    *reducePrompt,
+		MapModel:        mapModel,
+		ReduceModel:     c.reduceModel,
+		Concurrency:     c.concurrency,
+		Retries:         c.retries,
+		ShardTimeout:    time.Duration(c.timeoutSec) * time.Second,
+		MaxReduceTokens: c.maxReduceTokens,
+		OnError:         engine.ErrorPolicy(c.onError),
 	})
 	if err != nil {
 		return err
@@ -300,6 +312,7 @@ func runMap(args []string) error {
 	var c commonFlags
 	addCommonFlags(fs, &c)
 	mapPrompt := fs.String("map", "", "Map prompt (required)")
+	jsonMode := fs.Bool("json-mode", false, "Request JSON object output from each shard")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -321,6 +334,8 @@ func runMap(args []string) error {
 		Concurrency:  c.concurrency,
 		Retries:      c.retries,
 		ShardTimeout: time.Duration(c.timeoutSec) * time.Second,
+		JSONMode:     *jsonMode,
+		OnError:      engine.ErrorPolicy(c.onError),
 	})
 	if err != nil {
 		return err
