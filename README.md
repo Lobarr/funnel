@@ -64,6 +64,18 @@ Or pin an agent preset / model explicitly: `"args": ["mcp", "--agent", "pi", "--
 funnel mcp --http :8080
 ```
 
+Exposes `/` (MCP Streamable HTTP), `/metrics` (OTel/Prometheus), `/healthz`, and `/debug/pprof/`, with trace-correlated `slog` JSON logs on `stderr` and optional OTLP/HTTP export via `OTEL_EXPORTER_OTLP_ENDPOINT`.
+
+---
+
+## Examples
+
+See [`examples/`](examples/) for copy-pasteable recipes:
+- [`01-repo-audit.sh`](examples/01-repo-audit.sh) — `filter` + `map-reduce` across `**/*.go`
+- [`02-log-triage.sh`](examples/02-log-triage.sh) — `--chunks-from` crash-log timeline synthesis
+- [`03-release-notes.sh`](examples/03-release-notes.sh) — `git log | funnel map-reduce` over `stdin`
+- [`04-mcp-configs.md`](examples/04-mcp-configs.md) — `mcp.json` configs for `stdio`, Ollama, and `--http` cluster mode
+
 ---
 
 ## MCP Tools
