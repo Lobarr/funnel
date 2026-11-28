@@ -26,7 +26,7 @@ type Config struct {
 
 func (c Config) withDefaults() Config {
 	if c.Version == "" {
-		c.Version = "v0.1.0"
+		c.Version = "dev"
 	}
 	if c.MaxItems <= 0 {
 		c.MaxItems = shard.DefaultMaxItems
