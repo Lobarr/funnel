@@ -19,6 +19,7 @@ import (
 	"github.com/Lobarr/funnel/internal/llm"
 	"github.com/Lobarr/funnel/internal/server"
 	"github.com/Lobarr/funnel/internal/shard"
+	"github.com/Lobarr/funnel/internal/telemetry"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -30,7 +31,17 @@ func main() {
 		os.Exit(2)
 	}
 
-	var err error
+	shutOTel, err := telemetry.Init(context.Background(), "funnel", version)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "funnel: telemetry init: %v\n", err)
+	} else {
+		defer func() {
+			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = shutOTel(shutCtx)
+		}()
+	}
+
 	switch os.Args[1] {
 	case "mcp":
 		err = runMCP(os.Args[2:])

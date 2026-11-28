@@ -15,6 +15,10 @@ import (
 
 	"github.com/Lobarr/funnel/internal/llm"
 	"github.com/Lobarr/funnel/internal/shard"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 )
 
 const (
@@ -138,34 +142,58 @@ type FilterResult struct {
 
 // Engine orchestrates parallel LLM shard execution.
 type Engine struct {
-	completer Completer
+	completer     Completer
+	shardCounter  metric.Int64Counter
+	runDurationMS metric.Int64Histogram
 }
 
 // New constructs an Engine backed by c.
 func New(c Completer) *Engine {
-	return &Engine{completer: c}
+	meter := otel.Meter("funnel")
+	shardCounter, _ := meter.Int64Counter("funnel.shards.total", metric.WithDescription("Total shards processed"))
+	runDurationMS, _ := meter.Int64Histogram("funnel.run.duration_ms", metric.WithDescription("Funnel run duration in milliseconds"))
+	return &Engine{
+		completer:     c,
+		shardCounter:  shardCounter,
+		runDurationMS: runDurationMS,
+	}
 }
 
 // MapReduce runs map across items in parallel and synthesizes outputs via Reduce.
 func (e *Engine) MapReduce(ctx context.Context, items []shard.Item, opts Options) (MapReduceResult, error) {
 	start := time.Now()
+	ctx, span := otel.Tracer("funnel").Start(ctx, "funnel.map_reduce")
+	defer span.End()
+	span.SetAttributes(attribute.Int("funnel.items.total", len(items)))
+
 	opts = opts.withDefaults()
 	if opts.MapPrompt == "" {
-		return MapReduceResult{}, errors.New("map_prompt is required")
+		err := errors.New("map_prompt is required")
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return MapReduceResult{}, err
 	}
 	if opts.ReducePrompt == "" {
-		return MapReduceResult{}, errors.New("reduce_prompt is required")
+		err := errors.New("reduce_prompt is required")
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return MapReduceResult{}, err
 	}
 
 	mapped, err := e.Map(ctx, items, opts)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return MapReduceResult{}, err
 	}
 	if mapped.Stats.Succeeded == 0 {
+		err := errors.New("all map shards failed")
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return MapReduceResult{
 			Stats:  mapped.Stats,
 			Errors: mapped.Errors,
-		}, errors.New("all map shards failed")
+		}, err
 	}
 
 	var reduceInputs []string
@@ -180,6 +208,8 @@ func (e *Engine) MapReduce(ctx context.Context, items []shard.Item, opts Options
 
 	reduced, err := e.Reduce(ctx, reduceInputs, opts)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return MapReduceResult{}, err
 	}
 
@@ -189,6 +219,16 @@ func (e *Engine) MapReduce(ctx context.Context, items []shard.Item, opts Options
 	stats.CompletionTokens += reduced.Stats.CompletionTokens
 	stats.KeptOutOfContextTokens = outOfContext
 	stats.DurationMS = time.Since(start).Milliseconds()
+
+	span.SetAttributes(
+		attribute.Int("funnel.items.succeeded", stats.Succeeded),
+		attribute.Int("funnel.items.failed", stats.Failed),
+		attribute.Int("funnel.tree_reduce.levels", stats.TreeReduceLevels),
+		attribute.Int("funnel.tokens.kept_out_of_context", stats.KeptOutOfContextTokens),
+	)
+	if e.runDurationMS != nil {
+		e.runDurationMS.Record(ctx, stats.DurationMS, metric.WithAttributes(attribute.String("op", "map_reduce")))
+	}
 
 	return MapReduceResult{
 		Result: reduced.Result,
@@ -234,13 +274,25 @@ func (e *Engine) Map(ctx context.Context, items []shard.Item, opts Options) (Map
 				return
 			}
 
+			shardCtx, shardSpan := otel.Tracer("funnel").Start(runCtx, "funnel.shard")
+			shardSpan.SetAttributes(
+				attribute.Int("funnel.shard.index", it.Index),
+				attribute.String("funnel.shard.label", it.Label),
+			)
+
 			prompt := renderTemplate(opts.MapPrompt, it)
-			resp, err := e.completeWithRetry(runCtx, llm.Request{
+			resp, err := e.completeWithRetry(shardCtx, llm.Request{
 				Model:    opts.MapModel,
 				Prompt:   prompt,
 				JSONMode: opts.JSONMode,
 			}, opts.Retries, opts.ShardTimeout)
 			if err != nil {
+				shardSpan.RecordError(err)
+				shardSpan.SetStatus(codes.Error, err.Error())
+				shardSpan.End()
+				if e.shardCounter != nil {
+					e.shardCounter.Add(runCtx, 1, metric.WithAttributes(attribute.String("status", "error")))
+				}
 				results[idx] = ShardResult{Index: it.Index, Label: it.Label, Error: err.Error()}
 				failed.Add(1)
 				if opts.OnError == FailFast {
@@ -250,6 +302,10 @@ func (e *Engine) Map(ctx context.Context, items []shard.Item, opts Options) (Map
 					})
 				}
 				return
+			}
+			shardSpan.End()
+			if e.shardCounter != nil {
+				e.shardCounter.Add(runCtx, 1, metric.WithAttributes(attribute.String("status", "ok")))
 			}
 
 			promptTokens.Add(int64(resp.PromptTokens))
