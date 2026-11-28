@@ -24,17 +24,30 @@ func NewRunner(command string) (*Runner, error) {
 	return &Runner{args: fields}, nil
 }
 
+// RunnerError represents a non-zero exit or launch failure from a CLI runner.
+type RunnerError struct {
+	Command string
+	Err     error
+	Output  string
+}
+
+func (e *RunnerError) Error() string {
+	return fmt.Sprintf("runner %s: %v: %s", e.Command, e.Err, e.Output)
+}
+
+func (e *RunnerError) Unwrap() error { return e.Err }
+
 // Complete runs the configured CLI command with req.Prompt on stdin.
 func (r *Runner) Complete(ctx context.Context, req Request) (Response, error) {
 	args := make([]string, 0, len(r.args))
 	for i := 0; i < len(r.args); i++ {
 		a := r.args[i]
-		if a == "--model" && i+1 < len(r.args) && r.args[i+1] == "{{model}}" && (req.Model == "" || req.Model == "agent") {
+		if a == "--model" && i+1 < len(r.args) && r.args[i+1] == "{{model}}" && req.Model == "" {
 			i++
 			continue
 		}
 		if strings.Contains(a, "{{model}}") {
-			if req.Model == "" || req.Model == "agent" {
+			if req.Model == "" {
 				continue
 			}
 			a = strings.ReplaceAll(a, "{{model}}", req.Model)
@@ -58,7 +71,7 @@ func (r *Runner) Complete(ctx context.Context, req Request) (Response, error) {
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}
-		return Response{}, fmt.Errorf("runner %s: %w: %s", args[0], err, msg)
+		return Response{}, &RunnerError{Command: args[0], Err: err, Output: msg}
 	}
 
 	text := strings.TrimSpace(stdout.String())

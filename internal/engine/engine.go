@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,11 +16,11 @@ import (
 
 	"github.com/Lobarr/funnel/internal/llm"
 	"github.com/Lobarr/funnel/internal/shard"
-	"github.com/Lobarr/funnel/internal/telemetry"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -242,7 +243,7 @@ func (e *Engine) MapReduce(ctx context.Context, items []shard.Item, opts Options
 	if e.runDurationMS != nil {
 		e.runDurationMS.Record(ctx, stats.DurationMS, metric.WithAttributes(attribute.String("op", "map_reduce")))
 	}
-	telemetry.LogFromContext(ctx).Info("map_reduce completed",
+	logFromContext(ctx).Info("map_reduce completed",
 		"total", stats.TotalItems,
 		"succeeded", stats.Succeeded,
 		"failed", stats.Failed,
@@ -269,9 +270,6 @@ func (e *Engine) Map(ctx context.Context, items []shard.Item, opts Options) (Map
 	opts = opts.withDefaults()
 	if len(items) == 0 {
 		return MapResult{}, errors.New("no items to map")
-	}
-	if opts.MapModel == "" {
-		return MapResult{}, errors.New("map_model is required")
 	}
 
 	results := make([]ShardResult, len(items))
@@ -445,9 +443,6 @@ func (e *Engine) Reduce(ctx context.Context, inputs []string, opts Options) (Map
 	if opts.ReducePrompt == "" {
 		return MapReduceResult{}, errors.New("reduce_prompt is required")
 	}
-	if opts.ReduceModel == "" {
-		return MapReduceResult{}, errors.New("reduce_model or map_model is required")
-	}
 
 	var stats Stats
 	stats.TotalItems = len(inputs)
@@ -619,6 +614,17 @@ func partitionByTokens(items []string, budget int) [][]string {
 type filterPayload struct {
 	Match  bool   `json:"match"`
 	Reason string `json:"reason"`
+}
+
+func logFromContext(ctx context.Context) *slog.Logger {
+	sc := trace.SpanContextFromContext(ctx)
+	if !sc.IsValid() {
+		return slog.Default()
+	}
+	return slog.Default().With(
+		slog.String("trace_id", sc.TraceID().String()),
+		slog.String("span_id", sc.SpanID().String()),
+	)
 }
 
 func parseFilterJSON(raw string) (filterPayload, bool, error) {

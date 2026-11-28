@@ -130,9 +130,6 @@ func newEngineAndConfig(agent string) (*engine.Engine, server.Config, error) {
 			return nil, server.Config{}, err
 		}
 		completer = r
-		if defaultMapModel == "" {
-			defaultMapModel = "agent"
-		}
 	} else {
 		completer = llm.NewClient(baseURL, apiKey, nil)
 	}
