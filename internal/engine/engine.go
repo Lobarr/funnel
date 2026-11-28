@@ -465,9 +465,12 @@ func (e *Engine) completeWithRetry(ctx context.Context, req llm.Request, retries
 
 func renderTemplate(tmpl string, it shard.Item) string {
 	hasPlaceholder := strings.Contains(tmpl, "{{item}}")
-	out := strings.ReplaceAll(tmpl, "{{item}}", it.Content)
-	out = strings.ReplaceAll(out, "{{label}}", it.Label)
-	out = strings.ReplaceAll(out, "{{index}}", strconv.Itoa(it.Index))
+	replacer := strings.NewReplacer(
+		"{{item}}", it.Content,
+		"{{label}}", it.Label,
+		"{{index}}", strconv.Itoa(it.Index),
+	)
+	out := replacer.Replace(tmpl)
 	if !hasPlaceholder {
 		out = fmt.Sprintf("%s\n\nItem (%s):\n%s", strings.TrimSpace(out), it.Label, it.Content)
 	}

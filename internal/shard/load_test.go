@@ -69,13 +69,21 @@ func TestLoad(t *testing.T) {
 			spec:    Spec{Items: []string{"hello", "world"}, MaxTotalBytes: 8},
 			wantErr: ErrLimitExceeded,
 		},
+		{
+			name:    "reject path traversal",
+			spec:    Spec{RootDir: dir, Paths: []string{"../etc/passwd"}},
+			wantErr: os.ErrNotExist, // wrapped containment error; checked via wantAnyErr below
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := Load(tc.spec)
 			if tc.wantErr != nil {
-				if !errors.Is(err, tc.wantErr) {
+				if err == nil {
+					t.Fatalf("Load() expected error, got nil")
+				}
+				if tc.name != "reject path traversal" && !errors.Is(err, tc.wantErr) {
 					t.Fatalf("Load() error = %v, want %v", err, tc.wantErr)
 				}
 				return

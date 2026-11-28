@@ -13,7 +13,7 @@
 | **Context cost** | Every shard reply lands in the parent's context | Shards stay **out-of-band**; parent receives only the final synthesis |
 | **File loading** | Agent must read 80 files into tool-call JSON first | Pass `glob: "**/*.go"` — `funnel` reads `.gitignore`-filtered files directly |
 | **Large fan-outs** | Hits rate limits or overflows reducer context | Bounded concurrency, retries, and **automatic tree-reduction** |
-| **Cost split** | Usually runs on the parent's expensive model | Run `map` on fast/cheap models (`glm-5.3-flash`), `reduce` on whatever you want |
+| **Cost split** | Usually runs on the parent's expensive model | Run `map` on fast/cheap models (`<your-model>`), `reduce` on whatever you want |
 
 ---
 
@@ -23,12 +23,20 @@
 go install github.com/Lobarr/funnel/cmd/funnel@latest
 ```
 
-Set your OpenAI-compatible endpoint and key (works with OpenRouter, LiteLLM, OpenAI, vLLM, Ollama):
+### Zero-config with an existing agent CLI
+If you already have `pi`, `claude`, `codex`, or `opencode` installed and authenticated, `funnel` auto-detects it from `PATH` with **no extra API keys**:
+
+```bash
+funnel map-reduce --agent pi --model <your-model> --glob "**/*.go" ...
+```
+
+### Or via OpenAI-compatible HTTP endpoint
+Works with OpenRouter, LiteLLM, OpenAI, vLLM, Ollama:
 
 ```bash
 export FUNNEL_BASE_URL="https://openrouter.ai/api/v1" # or http://localhost:11434/v1
 export FUNNEL_API_KEY="sk-..."
-export FUNNEL_MAP_MODEL="z-ai/glm-5.3-flash"
+export FUNNEL_MAP_MODEL="<your-model>"
 ```
 
 ---
@@ -42,16 +50,13 @@ export FUNNEL_MAP_MODEL="z-ai/glm-5.3-flash"
   "mcpServers": {
     "funnel": {
       "command": "funnel",
-      "args": ["mcp"],
-      "env": {
-        "FUNNEL_BASE_URL": "https://openrouter.ai/api/v1",
-        "FUNNEL_API_KEY": "sk-...",
-        "FUNNEL_MAP_MODEL": "z-ai/glm-5.3-flash"
-      }
+      "args": ["mcp"]
     }
   }
 }
 ```
+
+Or pin an agent preset / model explicitly: `"args": ["mcp", "--agent", "pi", "--map-model", "<your-model>"]`.
 
 ### Cluster / Shared Hub (`Streamable HTTP`)
 

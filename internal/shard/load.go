@@ -105,7 +105,10 @@ func Load(spec Spec) ([]Item, error) {
 	}
 
 	for _, p := range spec.Paths {
-		resolved := resolvePath(spec.RootDir, p)
+		resolved, err := resolveContainedPath(spec.RootDir, p)
+		if err != nil {
+			return nil, fmt.Errorf("path %s: %w", p, err)
+		}
 		content, ok, err := readTextFile(resolved, spec.MaxBytesPerFile)
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", p, err)
@@ -139,7 +142,10 @@ func Load(spec Spec) ([]Item, error) {
 	}
 
 	if spec.ChunksFrom != "" {
-		resolved := resolvePath(spec.RootDir, spec.ChunksFrom)
+		resolved, err := resolveContainedPath(spec.RootDir, spec.ChunksFrom)
+		if err != nil {
+			return nil, fmt.Errorf("chunks_from %s: %w", spec.ChunksFrom, err)
+		}
 		chunks, err := readFileChunks(resolved, spec.ChunkLines, spec.MaxBytesPerFile)
 		if err != nil {
 			return nil, fmt.Errorf("chunk %s: %w", spec.ChunksFrom, err)
@@ -157,11 +163,31 @@ func Load(spec Spec) ([]Item, error) {
 	return items, nil
 }
 
-func resolvePath(root, p string) string {
-	if filepath.IsAbs(p) || root == "" || root == "." {
-		return p
+// resolveContainedPath ensures p resolves within root (no absolute or .. escapes).
+func resolveContainedPath(root, p string) (string, error) {
+	if filepath.IsAbs(p) {
+		return "", errors.New("absolute paths are not allowed")
 	}
-	return filepath.Join(root, p)
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	if realRoot, err := filepath.EvalSymlinks(absRoot); err == nil {
+		absRoot = realRoot
+	}
+	joined := filepath.Clean(filepath.Join(absRoot, p))
+	rel, err := filepath.Rel(absRoot, joined)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("path escapes root directory")
+	}
+	if realTarget, err := filepath.EvalSymlinks(joined); err == nil {
+		realRel, err := filepath.Rel(absRoot, realTarget)
+		if err != nil || realRel == ".." || strings.HasPrefix(realRel, ".."+string(filepath.Separator)) {
+			return "", errors.New("symlink escapes root directory")
+		}
+		return realTarget, nil
+	}
+	return joined, nil
 }
 
 func readTextFile(path string, maxBytes int) (string, bool, error) {

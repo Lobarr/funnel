@@ -206,6 +206,16 @@ func handleFilter(ctx context.Context, eng *engine.Engine, cfg Config, args Filt
 }
 
 func handleReduce(ctx context.Context, eng *engine.Engine, cfg Config, args ReduceArgs) (*mcp.CallToolResult, any, error) {
+	if len(args.Inputs) > shard.DefaultMaxItems {
+		return nil, nil, fmt.Errorf("%w: max_items=%d reached", shard.ErrLimitExceeded, shard.DefaultMaxItems)
+	}
+	totalBytes := 0
+	for _, in := range args.Inputs {
+		totalBytes += len(in)
+		if totalBytes > shard.DefaultMaxTotalBytes {
+			return nil, nil, fmt.Errorf("%w: max_total_bytes=%d exceeded", shard.ErrLimitExceeded, shard.DefaultMaxTotalBytes)
+		}
+	}
 	res, err := eng.Reduce(ctx, args.Inputs, engine.Options{
 		ReducePrompt:    args.ReducePrompt,
 		ReduceModel:     firstNonEmpty(args.Model, cfg.DefaultReduceModel, cfg.DefaultMapModel),
