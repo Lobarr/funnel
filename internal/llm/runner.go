@@ -9,37 +9,10 @@ import (
 	"strings"
 )
 
-// Runner executes prompts via an external agent CLI (e.g. pi, claude, codex)
-// reading the prompt from stdin and returning stdout.
+// Runner executes prompts via any external CLI command reading the prompt from
+// stdin and returning stdout.
 type Runner struct {
 	args []string
-}
-
-// NewAgentRunner builds a Runner for a known agent preset ("pi", "claude",
-// "codex", "opencode") or falls back to parsing a custom command string.
-func NewAgentRunner(agentOrCmd string) (*Runner, error) {
-	switch strings.ToLower(strings.TrimSpace(agentOrCmd)) {
-	case "pi":
-		return &Runner{args: []string{"pi", "-p", "--no-session", "--no-tools", "-ne", "-ns", "-np", "--no-themes", "-nc", "--model", "{{model}}"}}, nil
-	case "claude":
-		return &Runner{args: []string{"claude", "-p", "--model", "{{model}}"}}, nil
-	case "codex":
-		return &Runner{args: []string{"codex", "exec", "--model", "{{model}}"}}, nil
-	case "opencode":
-		return &Runner{args: []string{"opencode", "run", "--model", "{{model}}"}}, nil
-	default:
-		return NewRunner(agentOrCmd)
-	}
-}
-
-// DetectAgent returns the first supported agent CLI found in PATH, or "".
-func DetectAgent() string {
-	for _, name := range []string{"pi", "claude", "codex", "opencode"} {
-		if _, err := exec.LookPath(name); err == nil {
-			return name
-		}
-	}
-	return ""
 }
 
 // NewRunner parses command into an executable and base arguments.

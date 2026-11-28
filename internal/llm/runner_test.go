@@ -17,9 +17,4 @@ func TestRunnerComplete(t *testing.T) {
 	if resp.Text != "hello world" {
 		t.Fatalf("Text = %q, want 'hello world'", resp.Text)
 	}
-
-	piRunner, err := NewAgentRunner("pi")
-	if err != nil || len(piRunner.args) == 0 || piRunner.args[0] != "pi" {
-		t.Fatalf("NewAgentRunner(pi) = %+v, err=%v", piRunner, err)
-	}
 }

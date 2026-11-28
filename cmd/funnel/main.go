@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -91,6 +92,22 @@ Environment:
 `)
 }
 
+var agentPresets = map[string]string{
+	"pi":       "pi -p --no-session --no-tools -ne -ns -np --no-themes -nc --model {{model}}",
+	"claude":   "claude -p --model {{model}}",
+	"codex":    "codex exec --model {{model}}",
+	"opencode": "opencode run --model {{model}}",
+}
+
+func detectAgent() string {
+	for _, name := range []string{"pi", "claude", "codex", "opencode"} {
+		if _, err := exec.LookPath(name); err == nil {
+			return name
+		}
+	}
+	return ""
+}
+
 func newEngineAndConfig(agent string) (*engine.Engine, server.Config, error) {
 	if agent == "" {
 		agent = envOr("FUNNEL_AGENT", os.Getenv("FUNNEL_RUNNER"))
@@ -99,13 +116,16 @@ func newEngineAndConfig(agent string) (*engine.Engine, server.Config, error) {
 	apiKey := envOr("FUNNEL_API_KEY", envOr("OPENAI_API_KEY", os.Getenv("OPENROUTER_API_KEY")))
 
 	if agent == "" && apiKey == "" && baseURL == "" {
-		agent = llm.DetectAgent()
+		agent = detectAgent()
 	}
 
 	var completer engine.Completer
 	defaultMapModel := os.Getenv("FUNNEL_MAP_MODEL")
 	if agent != "" {
-		r, err := llm.NewAgentRunner(agent)
+		if preset, ok := agentPresets[strings.ToLower(strings.TrimSpace(agent))]; ok {
+			agent = preset
+		}
+		r, err := llm.NewRunner(agent)
 		if err != nil {
 			return nil, server.Config{}, err
 		}
