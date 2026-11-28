@@ -571,6 +571,7 @@ func buildReducePrompt(instruction string, inputs []string, intermediate bool) s
 	if intermediate {
 		sb.WriteString("You are performing an intermediate reduction over a subset of shard results. Preserve all concrete facts, file paths, numbers, and findings.\n\n")
 	}
+	sb.WriteString("Synthesize strictly from the Shard Results below; do not call tools or invoke commands.\n\n")
 	sb.WriteString(strings.TrimSpace(instruction))
 	sb.WriteString("\n\nShard Results:\n")
 	for i, in := range inputs {

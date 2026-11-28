@@ -259,6 +259,7 @@ func loadCLIItems(c commonFlags, positional []string) ([]shard.Item, error) {
 		ChunkLines:    c.chunkLines,
 		MaxItems:      c.maxItems,
 		MaxTotalBytes: c.maxTotalBytes,
+		AllowAbsPaths: true,
 	})
 }
 

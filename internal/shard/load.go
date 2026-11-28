@@ -51,6 +51,7 @@ type Spec struct {
 	MaxTotalBytes   int      `json:"max_total_bytes,omitempty"`
 	MaxBytesPerFile int      `json:"max_bytes_per_file,omitempty"`
 	RootDir         string   `json:"root_dir,omitempty"`
+	AllowAbsPaths   bool     `json:"-"`
 }
 
 func (s Spec) withDefaults() Spec {
@@ -105,7 +106,7 @@ func Load(spec Spec) ([]Item, error) {
 	}
 
 	for _, p := range spec.Paths {
-		resolved, err := resolveContainedPath(spec.RootDir, p)
+		resolved, err := resolveContainedPath(spec.RootDir, p, spec.AllowAbsPaths)
 		if err != nil {
 			return nil, fmt.Errorf("path %s: %w", p, err)
 		}
@@ -142,7 +143,7 @@ func Load(spec Spec) ([]Item, error) {
 	}
 
 	if spec.ChunksFrom != "" {
-		resolved, err := resolveContainedPath(spec.RootDir, spec.ChunksFrom)
+		resolved, err := resolveContainedPath(spec.RootDir, spec.ChunksFrom, spec.AllowAbsPaths)
 		if err != nil {
 			return nil, fmt.Errorf("chunks_from %s: %w", spec.ChunksFrom, err)
 		}
@@ -163,9 +164,12 @@ func Load(spec Spec) ([]Item, error) {
 	return items, nil
 }
 
-// resolveContainedPath ensures p resolves within root (no absolute or .. escapes).
-func resolveContainedPath(root, p string) (string, error) {
+// resolveContainedPath ensures p resolves within root unless allowAbs is true.
+func resolveContainedPath(root, p string, allowAbs bool) (string, error) {
 	if filepath.IsAbs(p) {
+		if allowAbs {
+			return filepath.Clean(p), nil
+		}
 		return "", errors.New("absolute paths are not allowed")
 	}
 	absRoot, err := filepath.Abs(root)
